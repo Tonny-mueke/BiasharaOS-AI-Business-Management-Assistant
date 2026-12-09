@@ -1,122 +1,67 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { Navigate, Route, Routes } from 'react-router'
+import { RequireAdmin, RequireUser } from './components/Guards.jsx'
+import Activity from './features/admin/Activity.jsx'
+import AdminOverview from './features/admin/AdminOverview.jsx'
+import BusinessDetail from './features/admin/BusinessDetail.jsx'
+import Businesses from './features/admin/Businesses.jsx'
+import Categories from './features/admin/Categories.jsx'
+import NewBusiness from './features/admin/NewBusiness.jsx'
+import Login from './features/auth/Login.jsx'
+import Profile from './features/auth/Profile.jsx'
+import Register from './features/auth/Register.jsx'
+import Onboarding from './features/businesses/Onboarding.jsx'
+import Settings from './features/businesses/Settings.jsx'
+import Overview from './features/dashboard/Overview.jsx'
+import { useAuth } from './hooks/useAuth.js'
+import AdminLayout from './layouts/AdminLayout.jsx'
+import BusinessLayout from './layouts/BusinessLayout.jsx'
+import PublicLayout from './layouts/PublicLayout.jsx'
+import Landing from './pages/Landing.jsx'
+import NotFound from './pages/NotFound.jsx'
+import Terms from './pages/Terms.jsx'
 
-function App() {
-  const [count, setCount] = useState(0)
-
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+/** Sends a signed-in person to the right starting page. */
+function Home() {
+  const { user, businesses } = useAuth()
+  if (businesses.length > 0) return <Navigate to={`/app/${businesses[0].id}`} replace />
+  return <Navigate to={user.isPlatformAdmin ? '/admin' : '/onboarding'} replace />
 }
 
-export default App
+export default function App() {
+  return (
+    <Routes>
+      <Route element={<PublicLayout />}>
+        <Route path="/" element={<Landing />} />
+        <Route path="/terms" element={<Terms />} />
+        <Route path="/login" element={<Login key="user" />} />
+        <Route path="/admin/login" element={<Login key="admin" admin />} />
+        <Route path="/register" element={<Register />} />
+        <Route path="*" element={<NotFound />} />
+      </Route>
+
+      <Route element={<RequireUser />}>
+        <Route path="/app" element={<Home />} />
+        <Route path="/onboarding" element={<Onboarding />} />
+        <Route path="/app/:businessId" element={<BusinessLayout />}>
+          <Route index element={<Overview />} />
+          <Route path="settings" element={<Settings />} />
+          <Route path="profile" element={<Profile />} />
+        </Route>
+      </Route>
+
+      <Route element={<RequireUser loginPath="/admin/login" />}>
+        <Route element={<RequireAdmin />}>
+          <Route path="/admin" element={<AdminLayout />}>
+            <Route index element={<AdminOverview />} />
+            <Route path="businesses" element={<Businesses />} />
+            <Route path="businesses/new" element={<NewBusiness />} />
+            <Route path="businesses/:id" element={<BusinessDetail />} />
+            <Route path="categories" element={<Categories />} />
+            <Route path="activity" element={<Activity />} />
+            <Route path="settings" element={<Profile title="Settings" />} />
+          </Route>
+        </Route>
+      </Route>
+    </Routes>
+  )
+}
