@@ -1,4 +1,4 @@
-import { LayoutDashboard, Settings, User } from 'lucide-react'
+import { LayoutDashboard, Package, Settings, User } from 'lucide-react'
 import { Link, Outlet, useNavigate, useParams } from 'react-router'
 import { Alert, Loading } from '../components/ui.jsx'
 import { useAuth } from '../hooks/useAuth.js'
@@ -14,6 +14,9 @@ export default function BusinessLayout() {
   const base = `/app/${businessId}`
   const links = [
     { to: base, label: 'Overview', icon: LayoutDashboard },
+    ...(business?.modules.includes('items')
+      ? [{ to: `${base}/items`, label: business.itemLabel, icon: Package, end: false }]
+      : []),
     ...(business?.role === 'owner'
       ? [{ to: `${base}/settings`, label: 'Business settings', icon: Settings }]
       : []),

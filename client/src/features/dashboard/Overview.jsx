@@ -1,9 +1,9 @@
-import { useOutletContext } from 'react-router'
+import { Link, useOutletContext } from 'react-router'
 import { Card, PageHeader, Stat, StatusBadge } from '../../components/ui.jsx'
+import { useData } from '../../hooks/useData.js'
 import { formatDate } from '../../utils.js'
 
 const PLANNED = {
-  items: { phase: 3 },
   sales: { label: 'Sales', phase: 4 },
   expenses: { label: 'Expenses', phase: 4 },
   inventory: { label: 'Inventory', phase: 5 },
@@ -13,6 +13,8 @@ const PLANNED = {
 
 export default function Overview() {
   const { business } = useOutletContext()
+  const hasItems = business.modules.includes('items')
+  const { data: counts } = useData(hasItems ? `/businesses/${business.id}/items/summary` : '/health')
   const planned = Object.entries(PLANNED).filter(([key]) => business.modules.includes(key))
 
   return (
@@ -25,6 +27,15 @@ export default function Overview() {
         <Stat label="Currency" value={business.currency} />
         <Stat label="Registered" value={formatDate(business.createdAt)} />
       </div>
+      {hasItems && counts?.total !== undefined && (
+        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+          <Stat label={`Active ${business.itemLabel.toLowerCase()}`} value={counts.active} />
+          {business.inventoryEnabled && <Stat label="Low stock" value={counts.lowStock} />}
+          <Link to="items" className="flex items-center rounded-xl border border-slate-200 bg-white p-4 text-sm font-semibold text-emerald-800 underline">
+            Manage {business.itemLabel.toLowerCase()}
+          </Link>
+        </div>
+      )}
       <div className="mt-6 grid items-start gap-6 md:grid-cols-2">
         <Card title="Business details">
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">

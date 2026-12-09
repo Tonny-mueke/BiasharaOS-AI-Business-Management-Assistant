@@ -1,0 +1,25 @@
+CREATE TABLE items (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  business_id BIGINT UNSIGNED NOT NULL,
+  category_id BIGINT UNSIGNED NULL,
+  item_type ENUM('product', 'service') NOT NULL,
+  name VARCHAR(150) NOT NULL,
+  description VARCHAR(1000) NULL,
+  sku VARCHAR(60) NULL,
+  selling_price DECIMAL(12,2) NOT NULL,
+  purchase_cost DECIMAL(12,2) NULL,
+  quantity INT UNSIGNED NOT NULL DEFAULT 0,
+  reorder_level INT UNSIGNED NOT NULL DEFAULT 0,
+  duration_minutes SMALLINT UNSIGNED NULL,
+  status ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_items_sku (business_id, sku),
+  UNIQUE KEY uq_items_business_id (business_id, id),
+  KEY idx_items_list (business_id, status, name),
+  KEY idx_items_category (business_id, category_id),
+  CONSTRAINT fk_items_business FOREIGN KEY (business_id) REFERENCES businesses (id),
+  CONSTRAINT fk_items_category FOREIGN KEY (business_id, category_id)
+    REFERENCES item_categories (business_id, id),
+  CONSTRAINT chk_items_prices CHECK (selling_price >= 0 AND (purchase_cost IS NULL OR purchase_cost >= 0))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4

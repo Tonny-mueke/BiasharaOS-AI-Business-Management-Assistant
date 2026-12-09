@@ -38,11 +38,11 @@ export default function Shell({ theme, links, top, children }) {
         <div className={`${open ? 'block' : 'hidden'} px-3 pb-4 lg:block`}>
           {top}
           <nav className="space-y-1">
-            {links.map(({ to, label, icon: Icon }) => (
+            {links.map(({ to, label, icon: Icon, end = true }) => (
               <NavLink
                 key={to}
                 to={to}
-                end
+                end={end}
                 onClick={() => setOpen(false)}
                 className={({ isActive }) =>
                   `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${isActive ? style.active : 'hover:bg-white/10'}`

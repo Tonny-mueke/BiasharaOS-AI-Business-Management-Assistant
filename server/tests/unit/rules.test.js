@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { modulesFor } from '../../config/categories.js'
 import { loginSchema, registerSchema } from '../../modules/auth/auth.schemas.js'
 import { createBusinessSchema } from '../../modules/businesses/businesses.schemas.js'
+import { createItemSchema, updateItemSchema } from '../../modules/items/items.schemas.js'
 
 const person = {
   fullName: 'Amina Otieno',
@@ -45,5 +46,34 @@ describe('business rules', () => {
   it('includes the inventory module only when inventory is on', () => {
     expect(modulesFor(true).includes('inventory')).toBe(true)
     expect(modulesFor(false).includes('inventory')).toBe(false)
+  })
+})
+
+describe('item rules', () => {
+  const base = { type: 'product', name: 'Sugar 1kg', sellingPrice: '210.50' }
+
+  it('accepts exact money amounts', () => {
+    expect(createItemSchema.parse(base).sellingPrice).toBe('210.50')
+    expect(createItemSchema.parse({ ...base, sellingPrice: 250 }).sellingPrice).toBe('250')
+  })
+
+  it.each([
+    ['a negative price', { sellingPrice: '-5' }],
+    ['three decimal places', { sellingPrice: '10.999' }],
+    ['text as a price', { sellingPrice: 'abc' }],
+    ['a negative cost', { purchaseCost: '-1' }],
+    ['a negative quantity', { quantity: -1 }],
+    ['a fractional quantity', { quantity: 1.5 }],
+    ['a business_id in the body', { business_id: 2 }],
+    ['an unknown type', { type: 'house' }],
+  ])('rejects %s', (_, change) => {
+    expect(createItemSchema.safeParse({ ...base, ...change }).success).toBe(false)
+  })
+
+  it('does not let an update change the type or stock', () => {
+    const update = { name: 'Sugar', sellingPrice: '200' }
+    expect(updateItemSchema.safeParse(update).success).toBe(true)
+    expect(updateItemSchema.safeParse({ ...update, type: 'service' }).success).toBe(false)
+    expect(updateItemSchema.safeParse({ ...update, quantity: 99 }).success).toBe(false)
   })
 })

@@ -20,6 +20,13 @@ Login is kept in an HttpOnly cookie. Unknown fields in a request are rejected.
 | PUT `/api/businesses/:id/settings` | owner | inventoryEnabled, timezone |
 | PUT `/api/auth/profile` | signed in | fullName, phone? |
 | PUT `/api/auth/password` | signed in | currentPassword, newPassword |
+| GET `/api/businesses/:id/items` | member | query: search?, type?, status?, categoryId?, lowStock=true?, page? |
+| POST `/api/businesses/:id/items` | owner, manager, inventory manager | type, name, sellingPrice, sku?, categoryId?, description?, purchaseCost?, quantity?, reorderLevel?, durationMinutes? |
+| GET `/api/businesses/:id/items/:itemId` | member | |
+| PUT `/api/businesses/:id/items/:itemId` | owner, manager, inventory manager | as create, without type and quantity |
+| PATCH `/api/businesses/:id/items/:itemId/status` | owner, manager, inventory manager | status: active or inactive |
+| GET `/api/businesses/:id/items/summary` | member | counts |
+| GET, POST `/api/businesses/:id/items/categories` | member / managers | name |
 | GET `/api/admin/dashboard` | platform admin | |
 | GET `/api/admin/businesses` | platform admin | query: search?, status?, category?, page? |
 | POST `/api/admin/businesses` | platform admin | ownerEmail plus the business fields |
@@ -31,3 +38,7 @@ Login is kept in an HttpOnly cookie. Unknown fields in a request are rejected.
 
 Status codes: 400 invalid input, 401 not signed in, 403 not allowed, 404 not found or not yours,
 409 duplicate, 429 too many attempts.
+
+Items notes: there is no delete; items are deactivated. Money is sent and returned as text
+(`"210.50"`). Roles outside owner, manager and inventory manager do not receive `purchaseCost`.
+Stock quantity is set when a product is created; later changes come with Phase 5 stock movements.

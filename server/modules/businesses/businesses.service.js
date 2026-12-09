@@ -65,9 +65,11 @@ export async function listBusinessesForUser(userId) {
 // Callers must have passed requireMembership for this businessId.
 export async function getBusiness(businessId) {
   const [rows] = await pool.execute(
-    `SELECT ${COLUMNS}, c.label AS categoryLabel, c.item_label AS itemLabel
+    `SELECT ${COLUMNS}, c.label AS categoryLabel, c.item_label AS itemLabel,
+            s.sells, s.inventory_enabled AS inventoryEnabled
        FROM businesses b
        JOIN business_categories c ON c.category_key = b.business_category
+       JOIN business_settings s ON s.business_id = b.id
       WHERE b.id = ?`,
     [businessId],
   )
@@ -78,6 +80,7 @@ export async function getBusiness(businessId) {
   )
   return {
     ...rows[0],
+    inventoryEnabled: Boolean(rows[0].inventoryEnabled),
     modules: modules.map((m) => m.module_key),
   }
 }

@@ -45,6 +45,8 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   for (const table of [
+    'items',
+    'item_categories',
     'audit_logs',
     'business_modules',
     'business_settings',
@@ -321,5 +323,140 @@ describe('profile', () => {
     expect(changed.status).toBe(200)
     expect((await agent.get('/api/auth/me')).status).toBe(200)
     expect((await request(app).get('/api/auth/me').set('Cookie', oldCookie)).status).toBe(401)
+  })
+})
+
+describe('products and services', () => {
+  const sugar = { type: 'product', name: 'Sugar 1kg', sku: 'SUG-1', sellingPrice: '210.50', purchaseCost: '180', quantity: 10, reorderLevel: 5 }
+  const base = (b) => `/api/businesses/${b.id}/items`
+
+  async function staffMember(owner, role) {
+    const staff = await signUp(`${role}@example.com`)
+    await pool.execute('INSERT INTO business_memberships (business_id, user_id, role) VALUES (?, ?, ?)', [
+      owner.business.id,
+      staff.userId,
+      role,
+    ])
+    return staff.agent
+  }
+
+  it('creates a product and returns exact money values', async () => {
+    const { agent, business } = await ownerWithBusiness('a@example.com')
+    const res = await agent.post(base(business)).send(sugar)
+    expect(res.status).toBe(201)
+    expect(res.body.data).toMatchObject({ sellingPrice: '210.50', purchaseCost: '180.00', quantity: 10, tracksStock: true, lowStock: false })
+  })
+
+  it('rejects bad prices and quantities', async () => {
+    const { agent, business } = await ownerWithBusiness('a@example.com')
+    for (const change of [{ sellingPrice: '-5' }, { sellingPrice: '10.999' }, { sellingPrice: 'abc' }, { quantity: -1 }]) {
+      expect((await agent.post(base(business)).send({ ...sugar, ...change })).status).toBe(400)
+    }
+    expect(await count('items')).toBe(0)
+  })
+
+  it('follows the business category: a salon sells services only', async () => {
+    const { agent, business } = await ownerWithBusiness('a@example.com', { category: 'salon' })
+    expect((await agent.post(base(business)).send(sugar)).status).toBe(400)
+    const cut = await agent.post(base(business)).send({ type: 'service', name: 'Haircut', sellingPrice: '300', durationMinutes: 30 })
+    expect(cut.status).toBe(201)
+    expect(cut.body.data).toMatchObject({ tracksStock: false, quantity: null })
+    const stock = await agent.post(base(business)).send({ type: 'service', name: 'Shave', sellingPrice: '150', quantity: 3 })
+    expect(stock.status).toBe(400)
+  })
+
+  it('does not force stock on a business without inventory', async () => {
+    const { agent, business } = await ownerWithBusiness('a@example.com', { category: 'restaurant' })
+    const meal = { type: 'product', name: 'Chips', sellingPrice: '250' }
+    expect((await agent.post(base(business)).send({ ...meal, quantity: 5 })).status).toBe(400)
+    const ok = await agent.post(base(business)).send(meal)
+    expect(ok.status).toBe(201)
+    expect(ok.body.data.tracksStock).toBe(false)
+  })
+
+  it('keeps SKUs unique inside one business only', async () => {
+    const a = await ownerWithBusiness('a@example.com')
+    const b = await ownerWithBusiness('b@example.com')
+    expect((await a.agent.post(base(a.business)).send(sugar)).status).toBe(201)
+    expect((await a.agent.post(base(a.business)).send(sugar)).status).toBe(409)
+    expect((await b.agent.post(base(b.business)).send(sugar)).status).toBe(201)
+  })
+
+  it('stops Business A from reaching Business B items', async () => {
+    const a = await ownerWithBusiness('a@example.com')
+    const b = await ownerWithBusiness('b@example.com', { name: 'Pwani Shop' })
+    const made = await b.agent.post(base(b.business)).send(sugar)
+    const id = made.body.data.id
+    const update = { name: 'Taken', sellingPrice: '1' }
+
+    // Using the other business in the URL
+    expect((await a.agent.get(`${base(b.business)}/${id}`)).status).toBe(404)
+    expect((await a.agent.post(base(b.business)).send(sugar)).status).toBe(404)
+    // Using my business in the URL with the other business's item id
+    expect((await a.agent.get(`${base(a.business)}/${id}`)).status).toBe(404)
+    expect((await a.agent.put(`${base(a.business)}/${id}`).send(update)).status).toBe(404)
+    expect((await a.agent.patch(`${base(a.business)}/${id}/status`).send({ status: 'inactive' })).status).toBe(404)
+    // A business id slipped into the body
+    expect((await a.agent.post(base(a.business)).send({ ...sugar, business_id: b.business.id })).status).toBe(400)
+    // The other business's category cannot be attached
+    const category = await b.agent.post(`${base(b.business)}/categories`).send({ name: 'Groceries' })
+    const mine = await a.agent.post(base(a.business)).send({ ...sugar, categoryId: category.body.data.id })
+    expect(mine.status).toBe(400)
+
+    expect((await a.agent.get(base(a.business))).body.data.total).toBe(0)
+    const still = await b.agent.get(`${base(b.business)}/${id}`)
+    expect(still.body.data).toMatchObject({ name: 'Sugar 1kg', status: 'active' })
+  })
+
+  it('lets a cashier look but not change, and hides purchase cost', async () => {
+    const owner = await ownerWithBusiness('a@example.com')
+    const made = await owner.agent.post(base(owner.business)).send(sugar)
+    const cashier = await staffMember(owner, 'cashier')
+    const list = await cashier.get(base(owner.business))
+    expect(list.status).toBe(200)
+    expect(list.body.data.items[0].sellingPrice).toBe('210.50')
+    expect('purchaseCost' in list.body.data.items[0]).toBe(false)
+    expect((await cashier.post(base(owner.business)).send(sugar)).status).toBe(403)
+    expect((await cashier.patch(`${base(owner.business)}/${made.body.data.id}/status`).send({ status: 'inactive' })).status).toBe(403)
+
+    const stocker = await staffMember(owner, 'inventory_manager')
+    expect((await stocker.get(`${base(owner.business)}/${made.body.data.id}`)).body.data.purchaseCost).toBe('180.00')
+  })
+
+  it('searches, filters and finds low stock', async () => {
+    const { agent, business } = await ownerWithBusiness('a@example.com')
+    await agent.post(base(business)).send(sugar)
+    await agent.post(base(business)).send({ type: 'product', name: 'Salt', sellingPrice: '50', quantity: 2, reorderLevel: 5 })
+    const names = async (q) => (await agent.get(`${base(business)}?${q}`)).body.data.items.map((i) => i.name)
+    expect(await names('search=sug')).toEqual(['Sugar 1kg'])
+    expect(await names('search=SUG-1')).toEqual(['Sugar 1kg'])
+    expect(await names('lowStock=true')).toEqual(['Salt'])
+    expect(await names('search=%25')).toEqual([])
+    expect((await agent.get(`${base(business)}?type=service`)).body.data.total).toBe(0)
+    const summary = await agent.get(`${base(business)}/summary`)
+    expect(summary.body.data).toMatchObject({ total: 2, active: 2, products: 2, services: 0, lowStock: 1 })
+  })
+
+  it('edits an item without touching its stock, and deactivates instead of deleting', async () => {
+    const { agent, business } = await ownerWithBusiness('a@example.com')
+    const id = (await agent.post(base(business)).send(sugar)).body.data.id
+    const url = `${base(business)}/${id}`
+    const edited = await agent.put(url).send({ name: 'Sugar 2kg', sku: 'SUG-2', sellingPrice: '400', reorderLevel: 3 })
+    expect(edited.body.data).toMatchObject({ name: 'Sugar 2kg', sellingPrice: '400.00', quantity: 10, reorderLevel: 3 })
+    expect((await agent.put(url).send({ name: 'Sugar', sellingPrice: '400', quantity: 99 })).status).toBe(400)
+
+    expect((await agent.patch(`${url}/status`).send({ status: 'inactive' })).body.data.status).toBe('inactive')
+    expect((await agent.get(`${base(business)}?status=inactive`)).body.data.total).toBe(1)
+    expect((await agent.delete(url)).status).toBe(404)
+    expect(await count('items')).toBe(1)
+  })
+
+  it('manages item categories per business', async () => {
+    const { agent, business } = await ownerWithBusiness('a@example.com')
+    const made = await agent.post(`${base(business)}/categories`).send({ name: 'Groceries' })
+    expect(made.status).toBe(201)
+    expect((await agent.post(`${base(business)}/categories`).send({ name: 'Groceries' })).status).toBe(409)
+    const item = await agent.post(base(business)).send({ ...sugar, categoryId: made.body.data.id })
+    expect(item.body.data.categoryName).toBe('Groceries')
   })
 })

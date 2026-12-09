@@ -11,6 +11,8 @@ import Profile from './features/auth/Profile.jsx'
 import Register from './features/auth/Register.jsx'
 import Onboarding from './features/businesses/Onboarding.jsx'
 import Settings from './features/businesses/Settings.jsx'
+import ItemForm from './features/items/ItemForm.jsx'
+import ItemsPage from './features/items/ItemsPage.jsx'
 import Overview from './features/dashboard/Overview.jsx'
 import { useAuth } from './hooks/useAuth.js'
 import AdminLayout from './layouts/AdminLayout.jsx'
@@ -44,6 +46,9 @@ export default function App() {
         <Route path="/onboarding" element={<Onboarding />} />
         <Route path="/app/:businessId" element={<BusinessLayout />}>
           <Route index element={<Overview />} />
+          <Route path="items" element={<ItemsPage />} />
+          <Route path="items/new" element={<ItemForm />} />
+          <Route path="items/:itemId" element={<ItemForm />} />
           <Route path="settings" element={<Settings />} />
           <Route path="profile" element={<Profile />} />
         </Route>
