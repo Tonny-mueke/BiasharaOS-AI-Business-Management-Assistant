@@ -10,6 +10,9 @@
 | `business_modules` | Modules switched on for each business. |
 | `item_categories` | A business's own categories for its products and services. |
 | `items` | Products and services. Prices are `DECIMAL(12,2)` with a non-negative check. |
+| `sales`, `sale_items` | A sale and its lines. Lines keep the name, price and cost at the time of sale. |
+| `inventory_movements` | Every stock change (opening balance, sales; adjustments come in Phase 5). |
+| `expenses` | Expenses. Reversed, never deleted. |
 | `business_categories` | Categories and their defaults. Hidden, never deleted. |
 | `audit_logs` | Business registrations and administrator actions. |
 | `schema_migrations` | Which migration files have run. |
@@ -29,3 +32,14 @@
 so an item can never point at another business's category, even through a bug. `(business_id, id)` is
 also unique on `items`, ready for composite keys on sales and stock tables in later phases. SKUs are
 unique per business.
+
+## Sales and stock
+
+- `sale_items` and `inventory_movements` use composite keys `(business_id, sale_id)` and `(business_id, item_id)`.
+- `CHECK` constraints enforce `total = subtotal - discount` and `line_total = unit_price * quantity`.
+- A sale, its lines, the stock deduction and the movement records are saved in one transaction.
+- `UNIQUE (business_id, idempotency_key)` stops a repeated submit creating a second sale.
+- An item with no recorded cost is stored with cost 0, so gross profit can look higher than it really is
+  until costs are filled in.
+- `customer_id` on sales has no foreign key yet; it is added when customers arrive (Phase 5).
+- "Stock bought for resale" is not an expense category on purpose, to avoid counting it twice.

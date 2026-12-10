@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 // Money is handled as text such as "250.50" so it never passes through floating point.
-const money = z
+export const money = z
   .union([z.string(), z.number()])
   .transform((v) => String(v).trim())
   .pipe(z.string().regex(/^\d{1,10}(\.\d{1,2})?$/, 'Enter an amount like 250 or 250.50 (not negative)'))

@@ -1,4 +1,4 @@
-import { pool } from '../../config/db.js'
+import { pool, withTransaction } from '../../config/db.js'
 import { ITEM_MANAGERS } from '../../config/roles.js'
 import { HttpError } from '../../utils/http.js'
 import { getSettings } from '../businesses/businesses.service.js'
@@ -100,7 +100,7 @@ export async function getItem(businessId, role, id) {
   return shape(rows[0], role)
 }
 
-export async function createItem(businessId, role, input) {
+export async function createItem(businessId, role, input, userId) {
   const settings = await getSettings(businessId)
   if (settings.sells === 'services' && input.type === 'product') {
     throw new HttpError(400, INVALID, [invalid('type', 'This business sells services only')])
@@ -113,25 +113,37 @@ export async function createItem(businessId, role, input) {
 
   const tracked = input.type === 'product' && settings.inventoryEnabled
   try {
-    const [result] = await pool.execute(
-      `INSERT INTO items (business_id, category_id, item_type, name, description, sku, selling_price,
-                          purchase_cost, quantity, reorder_level, duration_minutes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        businessId,
-        input.categoryId ?? null,
-        input.type,
-        input.name,
-        input.description ?? null,
-        input.sku ?? null,
-        input.sellingPrice,
-        input.purchaseCost ?? null,
-        tracked ? (input.quantity ?? 0) : 0,
-        tracked ? (input.reorderLevel ?? 0) : 0,
-        input.durationMinutes ?? null,
-      ],
-    )
-    return getItem(businessId, role, result.insertId)
+    const id = await withTransaction(async (db) => {
+      const [result] = await db.execute(
+        `INSERT INTO items (business_id, category_id, item_type, name, description, sku, selling_price,
+                            purchase_cost, quantity, reorder_level, duration_minutes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          businessId,
+          input.categoryId ?? null,
+          input.type,
+          input.name,
+          input.description ?? null,
+          input.sku ?? null,
+          input.sellingPrice,
+          input.purchaseCost ?? null,
+          tracked ? (input.quantity ?? 0) : 0,
+          tracked ? (input.reorderLevel ?? 0) : 0,
+          input.durationMinutes ?? null,
+        ],
+      )
+      if (tracked) {
+        const opening = input.quantity ?? 0
+        await db.execute(
+          `INSERT INTO inventory_movements (business_id, item_id, movement_type, quantity_change,
+                                            quantity_after, reason, created_by)
+           VALUES (?, ?, 'opening', ?, ?, 'Opening balance', ?)`,
+          [businessId, result.insertId, opening, opening, userId],
+        )
+      }
+      return result.insertId
+    })
+    return getItem(businessId, role, id)
   } catch (error) {
     throw duplicateSku(error)
   }

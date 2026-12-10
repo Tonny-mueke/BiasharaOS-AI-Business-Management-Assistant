@@ -1,8 +1,9 @@
-import { LayoutDashboard, Package, Settings, User } from 'lucide-react'
+import { LayoutDashboard, Package, Receipt, Settings, ShoppingCart, User } from 'lucide-react'
 import { Link, Outlet, useNavigate, useParams } from 'react-router'
 import { Alert, Loading } from '../components/ui.jsx'
 import { useAuth } from '../hooks/useAuth.js'
 import { useData } from '../hooks/useData.js'
+import { EXPENSE_ROLES, SALES_ROLES } from '../roles.js'
 import Shell from './Shell.jsx'
 
 export default function BusinessLayout() {
@@ -16,6 +17,12 @@ export default function BusinessLayout() {
     { to: base, label: 'Overview', icon: LayoutDashboard },
     ...(business?.modules.includes('items')
       ? [{ to: `${base}/items`, label: business.itemLabel, icon: Package, end: false }]
+      : []),
+    ...(business?.modules.includes('sales') && SALES_ROLES.includes(business.role)
+      ? [{ to: `${base}/sales`, label: 'Sales', icon: ShoppingCart, end: false }]
+      : []),
+    ...(business?.modules.includes('expenses') && EXPENSE_ROLES.includes(business.role)
+      ? [{ to: `${base}/expenses`, label: 'Expenses', icon: Receipt, end: false }]
       : []),
     ...(business?.role === 'owner'
       ? [{ to: `${base}/settings`, label: 'Business settings', icon: Settings }]

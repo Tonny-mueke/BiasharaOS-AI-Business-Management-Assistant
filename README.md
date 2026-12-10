@@ -10,7 +10,7 @@ A business management system for small and medium businesses, starting with Keny
 | Public pages, sign-up, onboarding, owner screens | Written (Phase 2) |
 | Platform admin: overview, businesses, status, categories, activity | Written (Phase 2) |
 | Products and services (list, add, edit, search, filters, deactivate) | Written (Phase 3) |
-| Sales and expenses | Planned, Phase 4 |
+| Sales (stock deducted, history, receipt) and expenses (add, edit, reverse) | Written (Phase 4) |
 | Inventory and customers | Planned, Phase 5 |
 | Reports and AI assistant | Planned, Phase 6 |
 
@@ -72,7 +72,7 @@ to the long value the previous command printed. Save and close. Never share or c
 npm run migrate
 ```
 
-Expected: twelve `Applied ...` lines on a new database (two if you already ran Phase 2).
+Expected: seventeen `Applied ...` lines on a new database (five if you already ran Phase 3).
 
 - `ER_ACCESS_DENIED_ERROR`: the user or password in `.env` is wrong.
 - `ECONNREFUSED`: MySQL is not running. Start the MySQL80 service in the Windows **Services** app.

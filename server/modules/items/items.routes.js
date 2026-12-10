@@ -26,7 +26,7 @@ export function itemRoutes() {
   })
 
   router.post('/', manage, async (req, res) => {
-    ok(res, await service.createItem(req.business.id, req.business.role, parse(schemas.createItemSchema, req.body)), 201)
+    ok(res, await service.createItem(req.business.id, req.business.role, parse(schemas.createItemSchema, req.body), req.user.id), 201)
   })
   router.get('/:id', async (req, res) => {
     ok(res, await service.getItem(req.business.id, req.business.role, itemId(req)))

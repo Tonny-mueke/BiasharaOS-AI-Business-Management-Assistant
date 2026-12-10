@@ -1,6 +1,7 @@
 // These tests need a real MySQL database whose name ends in _test.
+import { randomUUID } from 'node:crypto'
 import request from 'supertest'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../../app.js'
 import { pool } from '../../config/db.js'
 import { config } from '../../config/env.js'
@@ -40,11 +41,16 @@ beforeAll(async () => {
   if (!config.db.database.endsWith('_test')) {
     throw new Error('Refusing to run: the test database name must end in _test.')
   }
+  await pool.query('DROP TRIGGER IF EXISTS test_fail_movement') // left over if a test was interrupted
   await migrate(pool)
 })
 
 beforeEach(async () => {
   for (const table of [
+    'sale_items',
+    'sales',
+    'inventory_movements',
+    'expenses',
     'items',
     'item_categories',
     'audit_logs',
@@ -458,5 +464,277 @@ describe('products and services', () => {
     expect((await agent.post(`${base(business)}/categories`).send({ name: 'Groceries' })).status).toBe(409)
     const item = await agent.post(base(business)).send({ ...sugar, categoryId: made.body.data.id })
     expect(item.body.data.categoryName).toBe('Groceries')
+  })
+})
+
+describe('sales', () => {
+  const sugar = { type: 'product', name: 'Sugar 1kg', sellingPrice: '210.50', purchaseCost: '180', quantity: 10, reorderLevel: 2 }
+  const repair = { type: 'service', name: 'Phone repair', sellingPrice: '500', purchaseCost: '100' }
+  const url = (b) => `/api/businesses/${b.id}/sales`
+  const itemUrl = (b) => `/api/businesses/${b.id}/items`
+
+  // "electronics" sells products and services and keeps stock.
+  async function shop(email = 'a@example.com') {
+    const owner = await ownerWithBusiness(email, { category: 'electronics' })
+    const make = async (item) => (await owner.agent.post(itemUrl(owner.business)).send(item)).body.data
+    return { ...owner, sugar: await make(sugar), repair: await make(repair) }
+  }
+  const sell = (agent, b, items, extra = {}) =>
+    agent.post(url(b)).send({ idempotencyKey: randomUUID(), paymentMethod: 'cash', items, ...extra })
+  const stock = async (agent, b, item) => (await agent.get(`${itemUrl(b)}/${item.id}`)).body.data.quantity
+  const staffMember = async (owner, role) => {
+    const staff = await signUp(`${role}@example.com`)
+    await pool.execute('INSERT INTO business_memberships (business_id, user_id, role) VALUES (?, ?, ?)', [owner.business.id, staff.userId, role])
+    return staff.agent
+  }
+
+  it('calculates totals on the server, saves the lines and deducts stock', async () => {
+    const s = await shop()
+    const res = await sell(s.agent, s.business, [{ itemId: s.sugar.id, quantity: 3 }, { itemId: s.repair.id, quantity: 1 }], {
+      discount: '31.50',
+      paymentMethod: 'mpesa',
+      paymentReference: 'QWE123',
+    })
+    expect(res.status).toBe(201)
+    expect(res.body.data).toMatchObject({ subtotal: '1131.50', discount: '31.50', total: '1100.00', paymentMethod: 'mpesa', status: 'completed' })
+    expect(res.body.data.reference).toMatch(/^SL-\d{8}-[A-Z0-9]{4}$/)
+    expect(res.body.data.items.map((i) => i.lineTotal)).toEqual(['631.50', '500.00'])
+    expect(res.body.data.items[0].unitCost).toBe('180.00')
+    expect(await stock(s.agent, s.business, s.sugar)).toBe(7)
+
+    const [moves] = await pool.query('SELECT movement_type, quantity_change, quantity_after FROM inventory_movements WHERE item_id = ? ORDER BY id', [s.sugar.id])
+    expect(moves.map((m) => [m.movement_type, m.quantity_change, m.quantity_after])).toEqual([['opening', 10, 10], ['sale', -3, 7]])
+    expect(await count('inventory_movements')).toBe(2) // the service has no stock to record
+  })
+
+  it('ignores any price the browser tries to send', async () => {
+    const s = await shop()
+    const res = await sell(s.agent, s.business, [{ itemId: s.sugar.id, quantity: 1, unitPrice: '1' }])
+    expect(res.status).toBe(400)
+  })
+
+  it('rejects bad quantities and an empty sale', async () => {
+    const s = await shop()
+    for (const quantity of [0, -1, 1.5, 10001]) {
+      expect((await sell(s.agent, s.business, [{ itemId: s.sugar.id, quantity }])).status).toBe(400)
+    }
+    expect((await sell(s.agent, s.business, [])).status).toBe(400)
+    expect((await sell(s.agent, s.business, [{ itemId: s.sugar.id, quantity: 1 }], { paymentMethod: 'cheque' })).status).toBe(400)
+    expect(await count('sales')).toBe(0)
+  })
+
+  it('refuses to sell more than is in stock, and inactive items', async () => {
+    const s = await shop()
+    const over = await sell(s.agent, s.business, [{ itemId: s.sugar.id, quantity: 11 }])
+    expect(over.status).toBe(409)
+    // Two lines for the same item are added together before the check.
+    const split = await sell(s.agent, s.business, [{ itemId: s.sugar.id, quantity: 6 }, { itemId: s.sugar.id, quantity: 6 }])
+    expect(split.status).toBe(409)
+    expect(await stock(s.agent, s.business, s.sugar)).toBe(10)
+
+    await s.agent.patch(`${itemUrl(s.business)}/${s.repair.id}/status`).send({ status: 'inactive' })
+    expect((await sell(s.agent, s.business, [{ itemId: s.repair.id, quantity: 1 }])).status).toBe(400)
+    expect(await count('sales')).toBe(0)
+  })
+
+  it('saves nothing if a step fails after stock was deducted', async () => {
+    const s = await shop()
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await pool.query(`CREATE TRIGGER test_fail_movement BEFORE INSERT ON inventory_movements
+      FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'forced failure'`)
+    try {
+      const res = await sell(s.agent, s.business, [{ itemId: s.sugar.id, quantity: 2 }])
+      expect(res.status).toBe(500)
+    } finally {
+      await pool.query('DROP TRIGGER IF EXISTS test_fail_movement')
+      quiet.mockRestore()
+    }
+    expect(await count('sales')).toBe(0)
+    expect(await count('sale_items')).toBe(0)
+    expect(await stock(s.agent, s.business, s.sugar)).toBe(10)
+    expect(await count('inventory_movements')).toBe(1) // only the opening balance
+  })
+
+  it('records a repeated or simultaneous submit only once', async () => {
+    const s = await shop()
+    const body = { idempotencyKey: randomUUID(), paymentMethod: 'cash', items: [{ itemId: s.sugar.id, quantity: 2 }] }
+    const [first, second] = await Promise.all([s.agent.post(url(s.business)).send(body), s.agent.post(url(s.business)).send(body)])
+    expect([first.status, second.status].sort()).toEqual([200, 201])
+    expect(first.body.data.id).toBe(second.body.data.id)
+    expect((await s.agent.post(url(s.business)).send(body)).status).toBe(200)
+    expect(await count('sales')).toBe(1)
+    expect(await stock(s.agent, s.business, s.sugar)).toBe(8)
+  })
+
+  it('keeps the price and cost as they were when the sale was made', async () => {
+    const s = await shop()
+    const sale = (await sell(s.agent, s.business, [{ itemId: s.sugar.id, quantity: 1 }])).body.data
+    await s.agent.put(`${itemUrl(s.business)}/${s.sugar.id}`).send({ name: 'Sugar 1kg', sellingPrice: '999', purchaseCost: '500' })
+    const again = (await s.agent.get(`${url(s.business)}/${sale.id}`)).body.data
+    expect(again.total).toBe('210.50')
+    expect(again.items[0]).toMatchObject({ unitPrice: '210.50', unitCost: '180.00', name: 'Sugar 1kg' })
+  })
+
+  it('limits discounts', async () => {
+    const s = await shop()
+    const line = [{ itemId: s.sugar.id, quantity: 1 }]
+    expect((await sell(s.agent, s.business, line, { discount: '300' })).status).toBe(400)
+    expect((await sell(s.agent, s.business, line, { discount: '-5' })).status).toBe(400)
+    const cashier = await staffMember(s, 'cashier')
+    expect((await sell(cashier, s.business, line, { discount: '10' })).status).toBe(403)
+    expect((await sell(cashier, s.business, line)).status).toBe(201)
+  })
+
+  it('keeps one business away from another', async () => {
+    const a = await shop('a@example.com')
+    const b = await ownerWithBusiness('b@example.com', { category: 'electronics', name: 'Other Shop' })
+    const sale = (await sell(a.agent, a.business, [{ itemId: a.sugar.id, quantity: 1 }])).body.data
+
+    expect((await b.agent.get(`${url(a.business)}/${sale.id}`)).status).toBe(404)
+    expect((await b.agent.get(`${url(b.business)}/${sale.id}`)).status).toBe(404)
+    expect((await b.agent.get(url(b.business))).body.data.total).toBe(0)
+    expect((await sell(b.agent, a.business, [{ itemId: a.sugar.id, quantity: 1 }])).status).toBe(404)
+    // A's item id inside B's business: refused, and A's stock is untouched.
+    expect((await sell(b.agent, b.business, [{ itemId: a.sugar.id, quantity: 1 }])).status).toBe(400)
+    expect(await stock(a.agent, a.business, a.sugar)).toBe(9)
+  })
+
+  it('shows cashiers only their own sales and hides costs', async () => {
+    const s = await shop()
+    const cashier = await staffMember(s, 'cashier')
+    const line = [{ itemId: s.sugar.id, quantity: 1 }]
+    const mine = (await sell(cashier, s.business, line)).body.data
+    const owners = (await sell(s.agent, s.business, line)).body.data
+
+    expect((await cashier.get(url(s.business))).body.data.items.map((x) => x.id)).toEqual([mine.id])
+    expect((await cashier.get(`${url(s.business)}/${owners.id}`)).status).toBe(404)
+    expect('unitCost' in (await cashier.get(`${url(s.business)}/${mine.id}`)).body.data.items[0]).toBe(false)
+    expect((await s.agent.get(url(s.business))).body.data.total).toBe(2)
+    expect((await cashier.get(`${url(s.business)}/summary`)).status).toBe(403)
+
+    const stocker = await staffMember(s, 'inventory_manager')
+    expect((await stocker.get(url(s.business))).status).toBe(403)
+  })
+
+  
+it('totals only completed sales for the summary and filters by date', async () => {
+  const s = await shop()
+  await sell(s.agent, s.business, [{ itemId: s.sugar.id, quantity: 2 }])
+
+  const summary = (await s.agent.get(`${url(s.business)}/summary`)).body.data
+
+  expect(summary.today).toEqual({ total: '421.00', count: 1 })
+  expect(summary.month.total).toBe('421.00')
+
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Nairobi',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date())
+
+  expect(
+    (await s.agent.get(`${url(s.business)}?from=${today}&to=${today}`)).body.data.total
+  ).toBe(1)
+
+  expect(
+    (await s.agent.get(`${url(s.business)}?from=2000-01-01&to=2000-01-02`)).body.data.total
+  ).toBe(0)
+
+  expect(
+    (await s.agent.get(`${url(s.business)}?paymentMethod=card`)).body.data.total
+  ).toBe(0)
+})
+
+  it('does not touch stock for a business that does not track it', async () => {
+    const owner = await ownerWithBusiness('a@example.com', { category: 'restaurant' })
+    const meal = (await owner.agent.post(itemUrl(owner.business)).send({ type: 'product', name: 'Chips', sellingPrice: '250' })).body.data
+    const res = await sell(owner.agent, owner.business, [{ itemId: meal.id, quantity: 4 }])
+    expect(res.status).toBe(201)
+    expect(res.body.data.total).toBe('1000.00')
+    expect(await count('inventory_movements')).toBe(0)
+  })
+})
+
+describe('expenses', () => {
+  const url = (b) => `/api/businesses/${b.id}/expenses`
+  const rent = { description: 'Shop rent', category: 'rent', amount: '15000', expenseDate: '2026-12-01', paymentMethod: 'mpesa' }
+  const manager = async (owner) => {
+    const staff = await signUp('manager@example.com')
+    await pool.execute("INSERT INTO business_memberships (business_id, user_id, role) VALUES (?, ?, 'manager')", [owner.business.id, staff.userId])
+    return staff.agent
+  }
+
+  it('records an expense with an exact amount', async () => {
+    const { agent, business } = await ownerWithBusiness('a@example.com')
+    const res = await agent.post(url(business)).send(rent)
+    expect(res.status).toBe(201)
+    expect(res.body.data).toMatchObject({ amount: '15000.00', expenseDate: '2026-12-01', category: 'rent', status: 'recorded' })
+  })
+
+  it('rejects bad amounts, categories and dates', async () => {
+    const { agent, business } = await ownerWithBusiness('a@example.com')
+    for (const change of [{ amount: '0' }, { amount: '-5' }, { amount: '10.999' }, { amount: 'abc' }, { category: 'stock_purchase' }, { expenseDate: '2026-13-45' }, { expenseDate: '2999-01-01' }, { description: '' }]) {
+      expect((await agent.post(url(business)).send({ ...rent, ...change })).status).toBe(400)
+    }
+    expect(await count('expenses')).toBe(0)
+  })
+
+  it('is for owners and managers only', async () => {
+    const owner = await ownerWithBusiness('a@example.com')
+    const staff = await signUp('cashier@example.com')
+    await pool.execute("INSERT INTO business_memberships (business_id, user_id, role) VALUES (?, ?, 'cashier')", [owner.business.id, staff.userId])
+    expect((await staff.agent.get(url(owner.business))).status).toBe(403)
+    expect((await staff.agent.post(url(owner.business)).send(rent)).status).toBe(403)
+    expect((await (await manager(owner)).post(url(owner.business)).send(rent)).status).toBe(201)
+  })
+
+  it('keeps one business away from another', async () => {
+    const a = await ownerWithBusiness('a@example.com')
+    const b = await ownerWithBusiness('b@example.com', { name: 'Other Shop' })
+    const id = (await a.agent.post(url(a.business)).send(rent)).body.data.id
+    expect((await b.agent.get(`${url(a.business)}/${id}`)).status).toBe(404)
+    expect((await b.agent.get(`${url(b.business)}/${id}`)).status).toBe(404)
+    expect((await b.agent.put(`${url(b.business)}/${id}`).send(rent)).status).toBe(404)
+    expect((await b.agent.post(`${url(b.business)}/${id}/reverse`).send({ reason: 'not yours' })).status).toBe(404)
+    expect((await b.agent.get(url(b.business))).body.data.total).toBe(0)
+    expect((await a.agent.get(`${url(a.business)}/${id}`)).body.data.status).toBe('recorded')
+  })
+
+  it('edits, reverses with a reason, and leaves reversed ones out of totals', async () => {
+    const { agent, business } = await ownerWithBusiness('a@example.com')
+    const first = (await agent.post(url(business)).send(rent)).body.data
+    const second = (await agent.post(url(business)).send({ ...rent, description: 'Power', category: 'utilities', amount: '2500.50' })).body.data
+
+    const edited = await agent.put(`${url(business)}/${second.id}`).send({ ...rent, description: 'Power bill', category: 'utilities', amount: '3000' })
+    expect(edited.body.data).toMatchObject({ description: 'Power bill', amount: '3000.00', paymentMethod: 'mpesa' })
+
+    expect((await agent.post(`${url(business)}/${first.id}/reverse`).send({})).status).toBe(400)
+    const reversed = await agent.post(`${url(business)}/${first.id}/reverse`).send({ reason: 'Entered twice' })
+    expect(reversed.body.data).toMatchObject({ status: 'reversed', reversalReason: 'Entered twice' })
+    expect((await agent.post(`${url(business)}/${first.id}/reverse`).send({ reason: 'again' })).status).toBe(409)
+    expect((await agent.put(`${url(business)}/${first.id}`).send(rent)).status).toBe(409)
+
+   
+    expect((await agent.delete(`${url(business)}/${first.id}`)).status).toBe(404)
+    expect(await count('expenses')).toBe(2)
+  })
+
+  it('filters by date, category and status', async () => {
+    const { agent, business } = await ownerWithBusiness('a@example.com')
+    await agent.post(url(business)).send(rent)
+    await agent.post(url(business)).send({ ...rent, description: 'Fuel', category: 'transport', amount: '800', expenseDate: '2026-12-05' })
+    const total = async (q) => (await agent.get(`${url(business)}?${q}`)).body.data.total
+    expect(await total('from=2026-12-03&to=2026-12-31')).toBe(1)
+    expect(await total('category=rent')).toBe(1)
+    expect(await total('status=reversed')).toBe(0)
+    expect((await agent.get(`${url(business)}?from=2026-12-01&to=2026-12-31`)).body.data.recordedTotal).toBe('15800.00')
+  })
+
+  it('counts this month in the summary', async () => {
+    const { agent, business } = await ownerWithBusiness('a@example.com')
+    const today = new Date().toISOString().slice(0, 10)
+    await agent.post(url(business)).send({ ...rent, expenseDate: today, amount: '120.25' })
+    expect((await agent.get(`${url(business)}/summary`)).body.data.month).toEqual({ total: '120.25', count: 1 })
   })
 })

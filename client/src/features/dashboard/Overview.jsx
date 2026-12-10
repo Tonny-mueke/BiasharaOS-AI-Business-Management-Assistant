@@ -1,14 +1,33 @@
 import { Link, useOutletContext } from 'react-router'
 import { Card, PageHeader, Stat, StatusBadge } from '../../components/ui.jsx'
 import { useData } from '../../hooks/useData.js'
-import { formatDate } from '../../utils.js'
+import { SALES_VIEW_ALL } from '../../roles.js'
+import { formatDate, formatMoney } from '../../utils.js'
 
 const PLANNED = {
-  sales: { label: 'Sales', phase: 4 },
-  expenses: { label: 'Expenses', phase: 4 },
   inventory: { label: 'Inventory', phase: 5 },
   customers: { label: 'Customers', phase: 5 },
   reports: { label: 'Reports and charts', phase: 6 },
+}
+
+// Real totals from the database. Sales are revenue, not profit: profit estimates
+// (which take away cost of goods and expenses) arrive with the reports in Phase 6.
+function MoneyCards({ business }) {
+  const { data: sales } = useData(`/businesses/${business.id}/sales/summary`)
+  const { data: expenses } = useData(`/businesses/${business.id}/expenses/summary`)
+  if (!sales || !expenses) return null
+  const money = (v) => formatMoney(v, business.currency)
+  return (
+    <div className="mt-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Stat label="Sales today" value={money(sales.today.total)} />
+        <Stat label="Sales this week" value={money(sales.week.total)} />
+        <Stat label="Sales this month" value={money(sales.month.total)} />
+        <Stat label="Expenses this month" value={money(expenses.month.total)} />
+      </div>
+      <p className="mt-2 text-xs text-slate-500">Sales figures are revenue (money taken), not profit. Profit estimates come with reports.</p>
+    </div>
+  )
 }
 
 export default function Overview() {
@@ -36,6 +55,7 @@ export default function Overview() {
           </Link>
         </div>
       )}
+      {SALES_VIEW_ALL.includes(business.role) && <MoneyCards business={business} />}
       <div className="mt-6 grid items-start gap-6 md:grid-cols-2">
         <Card title="Business details">
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
@@ -49,8 +69,7 @@ export default function Overview() {
         </Card>
         <Card title="Your workspace">
           <p className="mb-3 text-sm text-slate-600">
-            Set up for your category. These tools are not built yet, so there are no sales figures
-            to show.
+            Still to come for your category. Nothing here is shown until it actually works.
           </p>
           <ul className="divide-y divide-slate-100 text-sm">
             {planned.map(([key, { label, phase }]) => (

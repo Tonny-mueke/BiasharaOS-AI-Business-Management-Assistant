@@ -1,0 +1,23 @@
+CREATE TABLE expenses (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  business_id BIGINT UNSIGNED NOT NULL,
+  description VARCHAR(200) NOT NULL,
+  category VARCHAR(40) NOT NULL,
+  amount DECIMAL(12,2) NOT NULL,
+  expense_date DATE NOT NULL,
+  payment_method ENUM('cash', 'mpesa', 'card', 'bank', 'other') NULL,
+  notes VARCHAR(1000) NULL,
+  status ENUM('recorded', 'reversed') NOT NULL DEFAULT 'recorded',
+  reversed_at TIMESTAMP NULL,
+  reversed_by BIGINT UNSIGNED NULL,
+  reversal_reason VARCHAR(300) NULL,
+  created_by BIGINT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_expenses_date (business_id, expense_date),
+  KEY idx_expenses_category (business_id, category),
+  CONSTRAINT fk_expenses_business FOREIGN KEY (business_id) REFERENCES businesses (id),
+  CONSTRAINT fk_expenses_creator FOREIGN KEY (created_by) REFERENCES users (id),
+  CONSTRAINT fk_expenses_reverser FOREIGN KEY (reversed_by) REFERENCES users (id),
+  CONSTRAINT chk_expenses_amount CHECK (amount > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4

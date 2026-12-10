@@ -11,8 +11,12 @@ import Profile from './features/auth/Profile.jsx'
 import Register from './features/auth/Register.jsx'
 import Onboarding from './features/businesses/Onboarding.jsx'
 import Settings from './features/businesses/Settings.jsx'
+import ExpensesPage from './features/expenses/ExpensesPage.jsx'
 import ItemForm from './features/items/ItemForm.jsx'
 import ItemsPage from './features/items/ItemsPage.jsx'
+import NewSale from './features/sales/NewSale.jsx'
+import SaleDetail from './features/sales/SaleDetail.jsx'
+import SalesPage from './features/sales/SalesPage.jsx'
 import Overview from './features/dashboard/Overview.jsx'
 import { useAuth } from './hooks/useAuth.js'
 import AdminLayout from './layouts/AdminLayout.jsx'
@@ -49,6 +53,10 @@ export default function App() {
           <Route path="items" element={<ItemsPage />} />
           <Route path="items/new" element={<ItemForm />} />
           <Route path="items/:itemId" element={<ItemForm />} />
+          <Route path="sales" element={<SalesPage />} />
+          <Route path="sales/new" element={<NewSale />} />
+          <Route path="sales/:saleId" element={<SaleDetail />} />
+          <Route path="expenses" element={<ExpensesPage />} />
           <Route path="settings" element={<Settings />} />
           <Route path="profile" element={<Profile />} />
         </Route>
