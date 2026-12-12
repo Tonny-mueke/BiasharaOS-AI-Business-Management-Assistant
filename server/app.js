@@ -14,6 +14,7 @@ import { ok } from './utils/http.js'
 
 export function createApp(options = {}) {
   const app = express()
+  if (config.trustProxy > 0) app.set('trust proxy', config.trustProxy)
 
   app.use(helmet())
   app.use(cors({ origin: config.frontendOrigin, credentials: true }))

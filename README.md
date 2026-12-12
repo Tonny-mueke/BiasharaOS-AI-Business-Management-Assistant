@@ -7,12 +7,12 @@ A business management system for small and medium businesses, starting with Keny
 | Part | State |
 |---|---|
 | Registration, login, business API, tenant checks | Written (Phase 1) |
-| Public pages, sign-up, onboarding, owner screens | Written (Phase 2) |
-| Platform admin: overview, businesses, status, categories, activity | Written (Phase 2) |
-| Products and services (list, add, edit, search, filters, deactivate) | Written (Phase 3) |
-| Sales (stock deducted, history, receipt) and expenses (add, edit, reverse) | Written (Phase 4) |
-| Inventory and customers | Planned, Phase 5 |
-| Reports and AI assistant | Planned, Phase 6 |
+| Public pages, sign-up, onboarding, owner screens, platform admin | Written (Phase 2) |
+| Products and services | Written (Phase 3) |
+| Sales, receipts, expenses | Written (Phase 4) |
+| Customers, inventory screens, stock changes with reasons | Written (Phase 5) |
+| Reports, charts, CSV export, optional AI assistant | Written (Phase 6) |
+| Security review, docs, deployment guide, final report | Written (Phase 7) |
 
 "Written" becomes "working" only after `npm test` passes on your computer.
 
@@ -72,7 +72,7 @@ to the long value the previous command printed. Save and close. Never share or c
 npm run migrate
 ```
 
-Expected: seventeen `Applied ...` lines on a new database (five if you already ran Phase 3).
+Expected: nineteen `Applied ...` lines on a new database (two if you already ran Phase 4).
 
 - `ER_ACCESS_DENIED_ERROR`: the user or password in `.env` is wrong.
 - `ECONNREFUSED`: MySQL is not running. Start the MySQL80 service in the Windows **Services** app.
@@ -113,6 +113,10 @@ npm run dev
 Open <http://localhost:5173> (use `localhost`, not `127.0.0.1`). You should see the home page.
 Administrators sign in at <http://localhost:5173/admin/login>. Press `Ctrl+C` in each window to stop.
 
+## Optional: AI assistant
+
+Leave `AI_PROVIDER` empty in `server/.env` and the assistant simply stays off. To switch it on see `docs/DEPLOYMENT.md`.
+
 ## Packages added in Phase 2 (PowerShell, in `client`)
 
 ```powershell
@@ -125,3 +129,7 @@ npm install -D tailwindcss @tailwindcss/vite
 - [API](docs/API_DOCUMENTATION.md)
 - [Database](docs/DATABASE_DESIGN.md)
 - [Security](docs/SECURITY.md)
+- [Deployment guide](docs/DEPLOYMENT.md)
+- [User guide](docs/USER_GUIDE.md)
+- [Testing](docs/TESTING.md)
+- [Final report](docs/FINAL_REPORT.md)

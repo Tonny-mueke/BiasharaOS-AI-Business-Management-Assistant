@@ -39,7 +39,7 @@ export default function SalesPage() {
               <table className="w-full text-left text-sm whitespace-nowrap">
                 <thead className="text-slate-500">
                   <tr>
-                    {['Reference', 'Date', 'Items', 'Payment', 'Total', all && 'Recorded by'].filter(Boolean).map((h) => (
+                    {['Reference', 'Date', 'Customer', 'Items', 'Payment', 'Total', all && 'Recorded by'].filter(Boolean).map((h) => (
                       <th key={h} className="py-2 pr-4 font-medium">{h}</th>
                     ))}
                   </tr>
@@ -51,6 +51,7 @@ export default function SalesPage() {
                         <Link to={String(s.id)} className="font-semibold text-emerald-800 underline">{s.reference}</Link>
                       </td>
                       <td className="pr-4">{formatDate(s.saleDate, true)}</td>
+                      <td className="pr-4">{s.customerName ?? 'Walk-in'}</td>
                       <td className="pr-4">{s.itemCount}</td>
                       <td className="pr-4">{PAYMENT_LABELS[s.paymentMethod]}</td>
                       <td className="pr-4 font-medium">{formatMoney(s.total, business.currency)}</td>

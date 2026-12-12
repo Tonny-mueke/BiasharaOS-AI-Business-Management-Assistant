@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useOutletContext } from 'react-router'
+import { Link, useNavigate, useOutletContext } from 'react-router'
 import { Alert, Button, Card, Field, PageHeader } from '../../components/ui.jsx'
 import { useData } from '../../hooks/useData.js'
 import { useSubmit } from '../../hooks/useSubmit.js'
@@ -9,6 +9,37 @@ import { formatMoney } from '../../utils.js'
 import { PAYMENT_LABELS } from '../expenses/categories.js'
 
 const METHODS = ['cash', 'mpesa', 'card', 'other']
+function CustomerPicker({ base, business, customer, onChange }) {
+  const [term, setTerm] = useState('')
+  const [search, setSearch] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(term.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [term])
+  const { data } = useData(`${base}/customers?${new URLSearchParams(withoutBlanks({ status: 'active', search }))}`)
+  const options = data?.items ?? []
+  const shown = customer && !options.some((c) => c.id === customer.id) ? [customer, ...options] : options
+  return (
+    <div className="space-y-2">
+      <Field label="Customer (optional)" placeholder="Search by name or phone" value={term} onChange={(e) => setTerm(e.target.value)} maxLength={100} />
+      <select
+        aria-label="Choose customer"
+        value={customer?.id ?? ''}
+        onChange={(e) => onChange(shown.find((c) => String(c.id) === e.target.value) ?? null)}
+        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base"
+      >
+        <option value="">Walk-in customer (no record)</option>
+        {shown.map((c) => (
+          <option key={c.id} value={c.id}>{c.name}{c.phone ? ` · ${c.phone}` : ''}</option>
+        ))}
+      </select>
+      <p className="text-xs text-slate-500">
+        New customer? <Link to={`/app/${business.id}/customers`} className="underline">Add them first</Link>.
+      </p>
+    </div>
+  )
+}
+
 const cents = (value) => Math.round(Number(value || 0) * 100) // display only
 
 export default function NewSale() {
@@ -18,6 +49,7 @@ export default function NewSale() {
   const [term, setTerm] = useState('')
   const [search, setSearch] = useState('')
   const [cart, setCart] = useState([])
+  const [customer, setCustomer] = useState(null)
   const [discount, setDiscount] = useState('')
   const [paymentMethod, setPaymentMethod] = useState('cash')
   const [paymentReference, setPaymentReference] = useState('')
@@ -50,7 +82,7 @@ export default function NewSale() {
     if (cart.length === 0) throw new Error('Add at least one item to the sale.')
     const payload = {
       items: cart.map((l) => ({ itemId: l.item.id, quantity: l.quantity })),
-      ...withoutBlanks({ discount, paymentMethod, paymentReference: paymentReference.trim() }),
+      ...withoutBlanks({ customerId: customer?.id, discount, paymentMethod, paymentReference: paymentReference.trim() }),
     }
     // The same key is reused if you retry an identical sale, so it cannot be saved twice.
     const signature = JSON.stringify(payload)
@@ -118,6 +150,7 @@ export default function NewSale() {
                 ))}
               </ul>
             )}
+            <CustomerPicker base={base} business={business} customer={customer} onChange={setCustomer} />
             {SALES_VIEW_ALL.includes(business.role) && (
               <Field label={`Discount (${business.currency}, optional)`} inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} error={fieldError('discount')} />
             )}

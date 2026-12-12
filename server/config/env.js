@@ -21,6 +21,13 @@ const schema = z.object({
     .refine((v) => !v.startsWith('replace_'), 'is still the placeholder'),
   JWT_EXPIRES_HOURS: z.coerce.number().int().min(1).max(168).default(8),
   FRONTEND_URL: z.url().default('http://localhost:5173'),
+  // How many reverse proxies sit in front of the API (0 when none). Needed for correct rate limiting online.
+  TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
+  // Optional AI assistant. Leave AI_PROVIDER as "none" (or unset) to run without it.
+  AI_PROVIDER: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['none', 'anthropic', 'openai']).default('none')),
+  AI_API_KEY: z.string().optional(),
+  AI_MODEL: z.string().optional(),
+  AI_BASE_URL: z.string().optional(),
 })
 
 const parsed = schema.safeParse(process.env)
@@ -32,6 +39,26 @@ if (!parsed.success) {
 }
 
 const env = parsed.data
+
+// The AI assistant is optional. A half-finished setup switches it off instead of stopping the app.
+function aiSettings() {
+  const provider = env.AI_PROVIDER
+  const apiKey = env.AI_API_KEY?.trim() || undefined
+  const model = env.AI_MODEL?.trim() || undefined
+  const baseUrl = env.AI_BASE_URL?.trim() || undefined
+  if (provider === 'none') return { provider, enabled: false }
+  if (!apiKey || !model) {
+    return { provider, enabled: false, problem: 'AI_API_KEY and AI_MODEL must both be set.' }
+  }
+  if (baseUrl) {
+    try {
+      if (new URL(baseUrl).protocol !== 'https:' && env.NODE_ENV === 'production') throw new Error('not https')
+    } catch {
+      return { provider, enabled: false, problem: 'AI_BASE_URL must be a valid https address.' }
+    }
+  }
+  return { provider, enabled: true, apiKey, model, baseUrl }
+}
 
 export const config = {
   nodeEnv: env.NODE_ENV,
@@ -47,5 +74,7 @@ export const config = {
   jwtSecret: env.JWT_SECRET,
   sessionHours: env.JWT_EXPIRES_HOURS,
   frontendOrigin: new URL(env.FRONTEND_URL).origin,
+  trustProxy: env.TRUST_PROXY,
+  ai: aiSettings(),
   bcryptRounds: env.NODE_ENV === 'test' ? 4 : 12,
 }

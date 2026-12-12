@@ -15,7 +15,7 @@ export default function SaleDetail() {
   return (
     <>
       <PageHeader title={`Sale ${sale.reference}`} action={<Button onClick={() => window.print()}>Print</Button>}>
-        {formatDate(sale.saleDate, true)} · recorded by {sale.recordedBy}
+        {formatDate(sale.saleDate, true)} · recorded by {sale.recordedBy}{sale.customerName && ` · customer ${sale.customerName}`}
       </PageHeader>
       <Card className="max-w-2xl">
         <p className="mb-3 font-semibold">{business.name}</p>

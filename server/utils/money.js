@@ -10,3 +10,16 @@ export function toCents(text) {
 export function fromCents(cents) {
   return `${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`
 }
+
+/** Like toCents, but accepts negative values and larger totals (for sums and profit figures). */
+export function sumToCents(text) {
+  const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(String(text))
+  if (!match) throw new Error(`Not a valid amount: ${text}`)
+  const cents = BigInt(match[2]) * 100n + BigInt((match[3] ?? '').padEnd(2, '0'))
+  return match[1] ? -cents : cents
+}
+
+/** Like fromCents, but keeps the minus sign of a loss. */
+export function fromSignedCents(cents) {
+  return cents < 0n ? `-${fromCents(-cents)}` : fromCents(cents)
+}

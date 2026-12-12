@@ -1,10 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { modulesFor } from '../../config/categories.js'
 import { loginSchema, registerSchema } from '../../modules/auth/auth.schemas.js'
 import { createBusinessSchema } from '../../modules/businesses/businesses.schemas.js'
 import { createItemSchema, updateItemSchema } from '../../modules/items/items.schemas.js'
-import { createSaleSchema } from '../../modules/sales/sales.schemas.js'
-import { fromCents, toCents } from '../../utils/money.js'
+import { createSaleSchema, saleListSchema } from '../../modules/sales/sales.schemas.js'
+import { AiUnavailableError, complete } from '../../modules/ai/ai.providers.js'
+import { customerSchema } from '../../modules/customers/customers.schemas.js'
+import { adjustmentSchema } from '../../modules/inventory/inventory.schemas.js'
+import { rangeSchema } from '../../modules/reports/reports.schemas.js'
+import { toCsv } from '../../utils/csv.js'
+import { fromCents, fromSignedCents, sumToCents, toCents } from '../../utils/money.js'
 import { monthStart, nextDate, startOfDay, todayIn, weekStart } from '../../utils/time.js'
 
 const person = {
@@ -116,6 +121,13 @@ describe('money and dates', () => {
     expect(todayIn('Africa/Nairobi', new Date('2026-12-09T22:30:00Z'))).toBe('2026-12-10')
   })
 
+  it('rejects impossible dates instead of crashing', () => {
+    for (const bad of ['2026-13-45', '2026-02-30', '2026-00-10', '26-1-1']) {
+      expect(saleListSchema.safeParse({ from: bad }).success).toBe(false)
+    }
+    expect(saleListSchema.safeParse({ from: '2026-12-09', to: '2026-12-31' }).success).toBe(true)
+  })
+
   it('accepts only item ids and quantities in a sale', () => {
     const sale = { idempotencyKey: '3f2b8c1e-7d4a-4b9e-9a51-2c6f0e8d1a47', paymentMethod: 'cash', items: [{ itemId: 1, quantity: 2 }] }
     expect(createSaleSchema.safeParse(sale).success).toBe(true)
@@ -124,5 +136,114 @@ describe('money and dates', () => {
     expect(createSaleSchema.safeParse({ ...sale, items: [{ itemId: 1, quantity: 0 }] }).success).toBe(false)
     expect(createSaleSchema.safeParse({ ...sale, idempotencyKey: 'abc' }).success).toBe(false)
     expect(createSaleSchema.safeParse({ ...sale, discount: '-1' }).success).toBe(false)
+  })
+})
+
+describe('customer rules', () => {
+  const base = { name: 'Kamau Njoroge' }
+  it('removes spaces and dashes from the phone number', () => {
+    expect(customerSchema.parse({ ...base, phone: '0712 345-678' }).phone).toBe('0712345678')
+    expect(customerSchema.parse({ ...base, phone: '+254 712 345 678' }).phone).toBe('+254712345678')
+  })
+  it.each([
+    ['letters in a phone number', { phone: 'call me' }],
+    ['a too-short phone number', { phone: '12345' }],
+    ['a bad email', { email: 'nope' }],
+    ['a one-letter name', { name: 'K' }],
+    ['an attempt to set business_id', { business_id: 2 }],
+    ['an attempt to set the status', { status: 'active' }],
+  ])('rejects %s', (_, change) => {
+    expect(customerSchema.safeParse({ ...base, ...change }).success).toBe(false)
+  })
+})
+
+describe('stock adjustment rules', () => {
+  const base = { itemId: 3, direction: 'out', quantity: 2, reason: 'Damaged in storage' }
+  it('accepts a complete adjustment', () => {
+    expect(adjustmentSchema.safeParse(base).success).toBe(true)
+  })
+  it.each([
+    ['no reason', { reason: ' ' }],
+    ['a fractional quantity', { quantity: 1.5 }],
+    ['a zero quantity', { quantity: 0 }],
+    ['a negative quantity', { quantity: -4 }],
+    ['an unknown direction', { direction: 'sideways' }],
+    ['an attempt to set the new quantity', { quantityAfter: 999 }],
+  ])('rejects %s', (_, change) => {
+    expect(adjustmentSchema.safeParse({ ...base, ...change }).success).toBe(false)
+  })
+})
+
+describe('report periods', () => {
+  it('accepts real dates and rejects impossible or unknown ones', () => {
+    expect(rangeSchema.safeParse({ from: '2026-12-01', to: '2026-12-31' }).success).toBe(true)
+    expect(rangeSchema.safeParse({}).success).toBe(true)
+    expect(rangeSchema.safeParse({ from: '2026-02-30' }).success).toBe(false)
+    expect(rangeSchema.safeParse({ from: '2026-12-01', business: 2 }).success).toBe(false)
+  })
+})
+
+describe('profit arithmetic', () => {
+  it('keeps the minus sign of a loss and handles big sums', () => {
+    expect(fromSignedCents(-6950n)).toBe('-69.50')
+    expect(fromSignedCents(-5n)).toBe('-0.05')
+    expect(fromSignedCents(1n)).toBe('0.01')
+    expect(sumToCents('-69.50')).toBe(-6950n)
+    expect(sumToCents('123456789012.30')).toBe(12345678901230n)
+    expect(fromCents(toCents('0.10') + toCents('0.20'))).toBe('0.30')
+  })
+})
+
+describe('CSV export', () => {
+  it('quotes commas, quotes and line breaks', () => {
+    expect(toCsv(['a', 'b'], [['x,y', 'say "hi"'], ['line\nbreak', null]])).toBe(
+      '\uFEFFa,b\r\n"x,y","say ""hi"""\r\n"line\nbreak",\r\n',
+    )
+  })
+  it('stops cells from running as spreadsheet formulas', () => {
+    const csv = toCsv(['name'], [['=1+1'], ['+SUM(A1)'], ['@cmd'], ['-5.50'], ['-cmd']])
+    expect(csv).toContain("\r\n'=1+1\r\n")
+    expect(csv).toContain("\r\n'+SUM(A1)\r\n")
+    expect(csv).toContain("\r\n'@cmd\r\n")
+    expect(csv).toContain('\r\n-5.50\r\n') // a plain negative number stays a number
+    expect(csv).toContain("\r\n'-cmd\r\n")
+  })
+})
+
+describe('AI provider adapter', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const prompt = { system: 'rules', user: 'question' }
+  const reply = (body, ok = true, status = 200) => vi.fn(async () => ({ ok, status, json: async () => body }))
+
+  it('calls the Anthropic Messages API with the key in a header', async () => {
+    const fetch = reply({ content: [{ type: 'text', text: ' Hello ' }] })
+    vi.stubGlobal('fetch', fetch)
+    const text = await complete({ provider: 'anthropic', apiKey: 'k1', model: 'm1' }, prompt)
+    expect(text).toBe('Hello')
+    const [url, init] = fetch.mock.calls[0]
+    expect(url).toBe('https://api.anthropic.com/v1/messages')
+    expect(init.headers['x-api-key']).toBe('k1')
+    expect(JSON.parse(init.body)).toMatchObject({ model: 'm1', system: 'rules', messages: [{ role: 'user', content: 'question' }] })
+  })
+
+  it('calls an OpenAI-style API at a custom address', async () => {
+    const fetch = reply({ choices: [{ message: { content: 'Hi' } }] })
+    vi.stubGlobal('fetch', fetch)
+    const text = await complete({ provider: 'openai', apiKey: 'k2', model: 'm2', baseUrl: 'https://llm.example.com/v1' }, prompt)
+    expect(text).toBe('Hi')
+    expect(fetch.mock.calls[0][0]).toBe('https://llm.example.com/v1/chat/completions')
+    expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer k2')
+  })
+
+  it.each([
+    ['a network error', () => vi.fn(async () => { throw new TypeError('fetch failed') })],
+    ['an error status', () => reply({ error: 'secret details' }, false, 500)],
+    ['an empty answer', () => reply({ content: [] })],
+    ['an unreadable body', () => vi.fn(async () => ({ ok: true, status: 200, json: async () => { throw new Error('bad json') } }))],
+  ])('reports %s as unavailable without leaking details', async (_, make) => {
+    vi.stubGlobal('fetch', make())
+    const error = await complete({ provider: 'anthropic', apiKey: 'k', model: 'm' }, prompt).catch((e) => e)
+    expect(error instanceof AiUnavailableError).toBe(true)
+    expect(error.message.includes('secret')).toBe(false)
   })
 })

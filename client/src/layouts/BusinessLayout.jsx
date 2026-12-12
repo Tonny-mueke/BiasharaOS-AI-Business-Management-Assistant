@@ -1,9 +1,9 @@
-import { LayoutDashboard, Package, Receipt, Settings, ShoppingCart, User } from 'lucide-react'
+import { BarChart3, Boxes, LayoutDashboard, Package, Receipt, Settings, ShoppingCart, Sparkles, User, Users } from 'lucide-react'
 import { Link, Outlet, useNavigate, useParams } from 'react-router'
 import { Alert, Loading } from '../components/ui.jsx'
 import { useAuth } from '../hooks/useAuth.js'
 import { useData } from '../hooks/useData.js'
-import { EXPENSE_ROLES, SALES_ROLES } from '../roles.js'
+import { EXPENSE_ROLES, REPORT_ROLES, SALES_ROLES, STOCK_ROLES } from '../roles.js'
 import Shell from './Shell.jsx'
 
 export default function BusinessLayout() {
@@ -21,8 +21,20 @@ export default function BusinessLayout() {
     ...(business?.modules.includes('sales') && SALES_ROLES.includes(business.role)
       ? [{ to: `${base}/sales`, label: 'Sales', icon: ShoppingCart, end: false }]
       : []),
+    ...(business?.modules.includes('inventory') && STOCK_ROLES.includes(business.role)
+      ? [{ to: `${base}/inventory`, label: 'Inventory', icon: Boxes, end: false }]
+      : []),
+    ...(business?.modules.includes('customers') && SALES_ROLES.includes(business.role)
+      ? [{ to: `${base}/customers`, label: 'Customers', icon: Users, end: false }]
+      : []),
     ...(business?.modules.includes('expenses') && EXPENSE_ROLES.includes(business.role)
       ? [{ to: `${base}/expenses`, label: 'Expenses', icon: Receipt, end: false }]
+      : []),
+    ...(business?.modules.includes('reports') && REPORT_ROLES.includes(business.role)
+      ? [
+          { to: `${base}/reports`, label: 'Reports', icon: BarChart3, end: false },
+          { to: `${base}/assistant`, label: 'AI assistant', icon: Sparkles, end: false },
+        ]
       : []),
     ...(business?.role === 'owner'
       ? [{ to: `${base}/settings`, label: 'Business settings', icon: Settings }]

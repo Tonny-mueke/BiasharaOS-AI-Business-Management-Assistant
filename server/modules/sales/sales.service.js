@@ -12,8 +12,10 @@ const bad = (field, message) =>
 
 const COLUMNS = `s.id, s.reference, s.sale_date AS saleDate, s.subtotal, s.discount_amount AS discount,
   s.total, s.payment_method AS paymentMethod, s.payment_reference AS paymentReference,
-  s.payment_status AS paymentStatus, s.status, u.full_name AS recordedBy`
-const FROM = 'FROM sales s JOIN users u ON u.id = s.recorded_by'
+  s.payment_status AS paymentStatus, s.status, u.full_name AS recordedBy,
+  s.customer_id AS customerId, c.name AS customerName`
+const FROM = `FROM sales s JOIN users u ON u.id = s.recorded_by
+  LEFT JOIN customers c ON c.business_id = s.business_id AND c.id = s.customer_id`
 
 // Owners and managers see every sale; everyone else sees only the sales they recorded.
 function scope(user, role) {
@@ -63,6 +65,15 @@ async function record(db, businessId, user, wanted, input) {
   const [[settings]] = await db.execute('SELECT inventory_enabled FROM business_settings WHERE business_id = ?', [businessId])
   const found = new Map(rows.map((r) => [r.id, r]))
 
+  if (input.customerId) {
+    const [customers] = await db.execute('SELECT status FROM customers WHERE id = ? AND business_id = ?', [
+      input.customerId,
+      businessId,
+    ])
+    if (!customers[0]) throw bad('customerId', 'Choose a customer from your list.')
+    if (customers[0].status !== 'active') throw bad('customerId', 'That customer is inactive.')
+  }
+
   let subtotal = 0n
   const lines = []
   for (const [id, quantity] of wanted) {
@@ -86,12 +97,13 @@ async function record(db, businessId, user, wanted, input) {
   for (let attempt = 0; attempt < 5 && !saleId; attempt += 1) {
     try {
       const [result] = await db.execute(
-        `INSERT INTO sales (business_id, reference, recorded_by, subtotal, discount_amount, total,
+        `INSERT INTO sales (business_id, reference, customer_id, recorded_by, subtotal, discount_amount, total,
                             payment_method, payment_reference, idempotency_key)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           businessId,
           newReference(),
+          input.customerId ?? null,
           user.id,
           fromCents(subtotal),
           fromCents(discount),
@@ -186,6 +198,10 @@ export async function listSales(businessId, user, role, query) {
   if (query.to) {
     conditions.push('s.sale_date < ?')
     values.push(startOfDay(nextDate(query.to), timezone))
+  }
+  if (query.customerId) {
+    conditions.push('s.customer_id = ?')
+    values.push(query.customerId)
   }
   if (query.paymentMethod) {
     conditions.push('s.payment_method = ?')

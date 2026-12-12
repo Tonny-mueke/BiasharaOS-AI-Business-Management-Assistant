@@ -1,17 +1,11 @@
 import { Link, useOutletContext } from 'react-router'
 import { Card, PageHeader, Stat, StatusBadge } from '../../components/ui.jsx'
 import { useData } from '../../hooks/useData.js'
-import { SALES_VIEW_ALL } from '../../roles.js'
+import { REPORT_ROLES, SALES_ROLES, SALES_VIEW_ALL, STOCK_ROLES } from '../../roles.js'
 import { formatDate, formatMoney } from '../../utils.js'
 
-const PLANNED = {
-  inventory: { label: 'Inventory', phase: 5 },
-  customers: { label: 'Customers', phase: 5 },
-  reports: { label: 'Reports and charts', phase: 6 },
-}
-
-// Real totals from the database. Sales are revenue, not profit: profit estimates
-// (which take away cost of goods and expenses) arrive with the reports in Phase 6.
+// Real totals from the database. Sales are revenue, not profit: the Reports page
+// shows gross profit and an operating profit estimate.
 function MoneyCards({ business }) {
   const { data: sales } = useData(`/businesses/${business.id}/sales/summary`)
   const { data: expenses } = useData(`/businesses/${business.id}/expenses/summary`)
@@ -25,7 +19,7 @@ function MoneyCards({ business }) {
         <Stat label="Sales this month" value={money(sales.month.total)} />
         <Stat label="Expenses this month" value={money(expenses.month.total)} />
       </div>
-      <p className="mt-2 text-xs text-slate-500">Sales figures are revenue (money taken), not profit. Profit estimates come with reports.</p>
+      <p className="mt-2 text-xs text-slate-500">Sales figures are revenue (money taken), not profit. See Reports for profit estimates.</p>
     </div>
   )
 }
@@ -34,7 +28,6 @@ export default function Overview() {
   const { business } = useOutletContext()
   const hasItems = business.modules.includes('items')
   const { data: counts } = useData(hasItems ? `/businesses/${business.id}/items/summary` : '/health')
-  const planned = Object.entries(PLANNED).filter(([key]) => business.modules.includes(key))
 
   return (
     <>
@@ -67,17 +60,20 @@ export default function Overview() {
             <dd>{[business.location, business.county].filter(Boolean).join(', ')}</dd>
           </dl>
         </Card>
-        <Card title="Your workspace">
-          <p className="mb-3 text-sm text-slate-600">
-            Still to come for your category. Nothing here is shown until it actually works.
-          </p>
-          <ul className="divide-y divide-slate-100 text-sm">
-            {planned.map(([key, { label, phase }]) => (
-              <li key={key} className="flex justify-between gap-3 py-2">
-                <span>{label ?? business.itemLabel}</span>
-                <span className="text-slate-500">Planned, Phase {phase}</span>
-              </li>
-            ))}
+        <Card title="Quick links">
+          <ul className="grid gap-2 text-sm">
+            {[
+              ['sales/new', 'Record a sale', SALES_ROLES.includes(business.role) && business.modules.includes('sales')],
+              ['customers', 'Customers', SALES_ROLES.includes(business.role) && business.modules.includes('customers')],
+              ['inventory', 'Inventory and stock changes', STOCK_ROLES.includes(business.role) && business.modules.includes('inventory')],
+              ['reports', 'Reports and charts', REPORT_ROLES.includes(business.role) && business.modules.includes('reports')],
+            ]
+              .filter(([, , show]) => show)
+              .map(([to, label]) => (
+                <li key={to}>
+                  <Link to={to} className="font-semibold text-emerald-800 underline">{label}</Link>
+                </li>
+              ))}
           </ul>
         </Card>
       </div>

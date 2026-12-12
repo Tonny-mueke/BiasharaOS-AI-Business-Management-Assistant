@@ -7,8 +7,12 @@ import {
   updateBusinessSchema,
   updateSettingsSchema,
 } from './businesses.schemas.js'
+import { customerRoutes } from '../customers/customers.routes.js'
 import { expenseRoutes } from '../expenses/expenses.routes.js'
+import { inventoryRoutes } from '../inventory/inventory.routes.js'
 import { itemRoutes } from '../items/items.routes.js'
+import { reportRoutes } from '../reports/reports.routes.js'
+import { aiRoutes } from '../ai/ai.routes.js'
 import { saleRoutes } from '../sales/sales.routes.js'
 import * as service from './businesses.service.js'
 
@@ -30,6 +34,10 @@ export function businessRoutes() {
   router.use('/:businessId/items', requireMembership, itemRoutes())
   router.use('/:businessId/sales', requireMembership, saleRoutes())
   router.use('/:businessId/expenses', requireMembership, expenseRoutes())
+  router.use('/:businessId/customers', requireMembership, customerRoutes())
+  router.use('/:businessId/inventory', requireMembership, inventoryRoutes())
+  router.use('/:businessId/reports', requireMembership, reportRoutes())
+  router.use('/:businessId/ai', requireMembership, aiRoutes())
 
   router.get('/:businessId', requireMembership, async (req, res) => {
     ok(res, {

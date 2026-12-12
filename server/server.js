@@ -8,6 +8,12 @@ const server = createApp().listen(config.port, (error) => {
     process.exit(1)
   }
   console.log(`BiasharaOS API running on http://localhost:${config.port}`)
+  const { ai } = config
+  console.log(
+    ai.enabled
+      ? `AI assistant: on (${ai.provider}, model ${ai.model})`
+      : `AI assistant: off${ai.problem ? ` (${ai.problem})` : ''}`,
+  )
 })
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
